@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BusTrack Intelligence</title>
+
+    <style>
+        :root { --primary:#00f2fe; --accent:#4facfe; --bg:#0f172a; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color:white; margin:0; display:flex; justify-content:center; min-height:100vh; padding:20px; }
+        .card { background: rgba(30,41,59,0.7); border-radius:20px; padding:30px; width:100%; max-width:450px; text-align:center; }
+        .tabs { display:flex; gap:10px; margin-bottom:25px; }
+        .tab { flex:1; padding:10px; cursor:pointer; border-radius:8px; color:#94a3b8; }
+        .tab.active { background:var(--accent); color:white; }
+        input { width:100%; padding:12px; margin:8px 0; border-radius:8px; }
+        .btn { width:100%; padding:14px; border:none; border-radius:8px; background:linear-gradient(to right,var(--primary),var(--accent)); font-weight:bold; cursor:pointer; }
+        .btn-stop { background:red; color:white; margin-top:10px; }
+        .hidden { display:none; }
+        #status { margin-top:20px; padding:10px; }
+    </style>
+</head>
+
+<body>
+
+<div class="card">
+    <h2>BUS<span style="font-weight:200">TRACK</span></h2>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('p')">Passenger</div>
+        <div class="tab" onclick="switchTab('d')">Driver</div>
+        <div class="tab" onclick="switchTab('m')">Admin</div>
+    </div>
+
+    <!-- Passenger -->
+    <div id="p-view">
+        <input type="text" id="pBusId" placeholder="Bus ID (b1 to b10)">
+        <button class="btn" onclick="trackBus()">LOCATE BUS</button>
+    </div>
+
+    <!-- Driver -->
+    <div id="d-login" class="hidden">
+        <input type="text" id="dUser" placeholder="Bus ID (b1)">
+        <input type="password" id="dPass" placeholder="Password">
+        <button class="btn" onclick="driverLogin()">LOGIN</button>
+    </div>
+
+    <div id="d-dash" class="hidden">
+        <input type="text" id="dPhone" placeholder="Phone Number">
+        <button class="btn" onclick="toggleTracking()">START TRIP</button>
+        <button class="btn-stop" onclick="stopTrip()">REACHED DESTINATION</button>
+    </div>
+
+    <!-- Admin -->
+    <div id="m-view" class="hidden">
+        <input type="text" id="mUser" placeholder="Admin ID">
+        <input type="password" id="mPass" placeholder="Password">
+        <button class="btn" onclick="adminDash()">VIEW</button>
+        <div id="mStats"></div>
+    </div>
+
+    <div id="status">System Ready</div>
+</div>
+
+<script>
+
+    let watcher = null;
+    let activeBusId = "";
+
+    // TAB SWITCH FIX
+    function switchTab(t) {
+        document.getElementById('p-view').className = 'hidden';
+        document.getElementById('d-login').className = 'hidden';
+        document.getElementById('d-dash').className = 'hidden';
+        document.getElementById('m-view').className = 'hidden';
+
+        if (t === 'p') document.getElementById('p-view').className = '';
+        if (t === 'd') {
+            if (activeBusId) document.getElementById('d-dash').className = '';
+            else document.getElementById('d-login').className = '';
+        }
+        if (t === 'm') document.getElementById('m-view').className = '';
+    }
+
+    // DRIVER LOGIN
+    async function driverLogin() {
+        const id = document.getElementById('dUser').value;
+        const ps = document.getElementById('dPass').value;
+
+        const res = await fetch('http://localhost:8080/api/driver/login', {
+            method: 'POST',
+            body: new URLSearchParams({ busId: id, password: ps })
+        });
+
+        const data = await res.json();
+
+        if (data.success) {
+            activeBusId = id;
+            document.getElementById('d-login').className = 'hidden';
+            document.getElementById('d-dash').className = '';
+            document.getElementById('status').innerText = "Logged in as " + id;
+        } else {
+            alert("Invalid login");
+        }
+    }
+
+    // 🔥 START TRACKING (FINAL FIXED)
+    function toggleTracking() {
+        const ph = document.getElementById('dPhone').value;
+        if (!ph) {
+            alert("Enter Phone");
+            return;
+        }
+
+        if (!navigator.geolocation) {
+            alert("Geolocation not supported");
+            return;
+        }
+
+        document.getElementById('status').innerText = "Getting location...";
+
+        watcher = navigator.geolocation.watchPosition(
+
+            function(pos) {
+                const lat = pos.coords.latitude;
+                const lon = pos.coords.longitude;
+                const loc = lat + "," + lon;
+
+                document.getElementById('status').innerText = "Live: " + loc;
+
+                fetch('http://localhost:8080/api/update', {
+                    method: 'POST',
+                    body: new URLSearchParams({
+                        phone: ph,
+                        busId: activeBusId,
+                        location: loc
+                    })
+                });
+
+            },
+
+            function(err) {
+                alert("GPS ERROR: " + err.message);
+                document.getElementById('status').innerText = "GPS Error: " + err.message;
+            },
+
+            {
+                enableHighAccuracy: true,
+                timeout: 10000,
+                maximumAge: 0
+            }
+        );
+    }
+
+    // STOP
+    async function stopTrip() {
+        await fetch('http://localhost:8080/api/stop', {
+            method: 'POST',
+            body: new URLSearchParams({ busId: activeBusId })
+        });
+
+        document.getElementById('status').innerText = "Trip Ended";
+    }
+
+    // PASSENGER
+    async function trackBus() {
+        const id = document.getElementById('pBusId').value;
+        const status = document.getElementById('status');
+
+        const res = await fetch('http://localhost:8080/api/track/' + id);
+        const data = await res.json();
+
+        if (data.length > 0) {
+            const [lat, lon] = data[0].location.split(",");
+
+            const geo = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`
+            );
+            const g = await geo.json();
+
+            status.innerHTML = `📍 ${g.display_name}<br>
+        <a href="https://www.google.com/maps?q=${lat},${lon}" target="_blank">View Map</a>`;
+        } else {
+            status.innerText = "Bus Offline";
+        }
+    }
+
+    // ADMIN
+    async function adminDash() {
+        const u = document.getElementById('mUser').value;
+        const p = document.getElementById('mPass').value;
+
+        const res = await fetch(`http://localhost:8080/api/management/stats?user=${u}&pass=${p}`);
+        const data = await res.json();
+
+        document.getElementById('mStats').innerText =
+            "Active: " + data.active + " Rest: " + data.rest;
+    }
+
+</script>
+
+</body>
+</html>

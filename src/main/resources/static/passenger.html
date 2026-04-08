@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Track Bus</title>
+</head>
+<body>
+<h2>Track Your Bus</h2>
+<input type="text" id="busIdInput" placeholder="Enter Bus ID">
+<button onclick="trackBus()">Track Now</button>
+
+<div id="result" style="margin-top: 20px; font-weight: bold;"></div>
+
+<script>
+    function trackBus() {
+        const busId = document.getElementById('busIdInput').value;
+        // This calls the GET mapping in your BusController
+        fetch('/api/track/' + busId)
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('result').innerText = data;
+            });
+    }
+</script>
+</body>
+</html>
